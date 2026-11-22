@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
+import '../core/copy.dart';
 import '../core/realtime.dart';
 import '../core/session.dart';
 import 'chat_screen.dart';
@@ -202,6 +203,9 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                                 ),
                             ],
                           ),
+                          onLongPress: c.mobile == null || c.mobile!.isEmpty
+                              ? null
+                              : () => copyToClipboard(context, c.mobile!, what: 'رقم الهاتف'),
                           onTap: () async {
                             await Navigator.of(context).push(MaterialPageRoute(
                                 builder: (_) => ChatScreen(conversation: c)));

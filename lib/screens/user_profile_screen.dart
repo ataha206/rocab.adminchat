@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../core/api.dart';
+import '../core/copy.dart';
+import 'ride_details_screen.dart';
 
 /// Context for the agent while chatting: who the sender is, their rides and
 /// their wallet movements. Three tabs, each loads on its own.
@@ -175,15 +176,12 @@ class _Row extends StatelessWidget {
           Expanded(
             child: copyable
                 ? InkWell(
-                    onLongPress: () {
-                      Clipboard.setData(ClipboardData(text: v));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('تم نسخ $v'), duration: const Duration(seconds: 1)));
-                    },
+                    onLongPress: () => copyToClipboard(context, v, what: label),
                     child: text,
                   )
                 : text,
           ),
+          if (copyable) CopyButton(v, what: label),
         ],
       ),
     );
@@ -251,6 +249,41 @@ class _ProfileTabState extends State<_ProfileTab>
     }
   }
 
+  bool _extending = false;
+
+  /// تمديد الاشتراك — same action as the dashboard's drivers page: the driver
+  /// may work for the next 24 hours even while blocked for debit.
+  Future<void> _extend() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تمديد الاشتراك'),
+        content: const Text(
+            'سيتمكن السائق من العمل لمدة 24 ساعة من الآن حتى لو كان موقوفاً بسبب الرصيد. متابعة؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تمديد')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    setState(() => _extending = true);
+    try {
+      final until = await Api.extendDriverSubscription(widget.userId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تم تمديد الاشتراك حتى ${_fmtDateTime(until)}')));
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_errText(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _extending = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -312,6 +345,37 @@ class _ProfileTabState extends State<_ProfileTab>
             if (p.points != null) _Row('النقاط الحالية', '${p.points}'),
             if (p.totalPoints != null) _Row('مجموع النقاط', '${p.totalPoints}'),
           ]),
+          if (p.isDriver)
+            _Card(title: 'الاشتراك', children: [
+              _Row('نوع الفوترة', p.billingType),
+              _Row(
+                'الحالة',
+                p.extendedUntil != null
+                    ? 'ممدد حتى ${_fmtDateTime(p.extendedUntil)}'
+                    : p.blockedForDebit
+                        ? 'موقوف بسبب الرصيد'
+                        : 'فعّال',
+                valueColor: p.extendedUntil != null
+                    ? Colors.orange.shade800
+                    : p.blockedForDebit
+                        ? Colors.red.shade700
+                        : const Color(0xFF2E7D32),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 6),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _extending ? null : _extend,
+                    icon: _extending
+                        ? const SizedBox(
+                            width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.more_time),
+                    label: const Text('تمديد الاشتراك 24 ساعة'),
+                  ),
+                ),
+              ),
+            ]),
           _Card(title: 'الرحلات', children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
@@ -507,7 +571,10 @@ class _RidesTabState extends _PagedTabState<UserRide, _RidesTab> {
         : r.isCancelled
             ? Colors.red.shade700
             : Colors.orange.shade800;
-    return _Card(children: [
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => RideDetailsScreen(rideId: r.id))),
+      child: _Card(children: [
       Row(
         children: [
           Text('#${r.id}',
@@ -554,7 +621,14 @@ class _RidesTabState extends _PagedTabState<UserRide, _RidesTab> {
         _Meta(Icons.info_outline, 'سبب الإلغاء: ${r.cancelReason}', color: Colors.red.shade700),
       ],
       const SizedBox(height: 4),
-    ]);
+      const Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Text('التفاصيل ‹',
+            style: TextStyle(fontSize: 12, color: Color(0xFF128C7E), fontWeight: FontWeight.w600)),
+      ),
+      const SizedBox(height: 4),
+    ]),
+    );
   }
 }
 
@@ -668,7 +742,13 @@ class _WalletTabState extends _PagedTabState<WalletEntry, _WalletTab> {
           runSpacing: 4,
           children: [
             if (t.isBonus) const _Chip('بونص', Colors.indigo),
-            if (t.rideId != null) _Meta(Icons.local_taxi_outlined, 'رحلة #${t.rideId}'),
+            if (t.rideId != null)
+              InkWell(
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => RideDetailsScreen(rideId: t.rideId!))),
+                child: _Meta(Icons.local_taxi_outlined, 'رحلة #${t.rideId}',
+                    color: const Color(0xFF128C7E)),
+              ),
             if (t.notes != null && t.notes!.isNotEmpty)
               _Meta(Icons.notes_outlined, t.notes!),
           ],

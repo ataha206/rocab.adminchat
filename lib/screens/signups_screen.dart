@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../core/api.dart';
+import '../core/copy.dart';
 
 final _dateTime = DateFormat('yyyy/MM/dd HH:mm');
 String _fmtDate(DateTime? d) => d == null ? '—' : _dateTime.format(d.toLocal());
@@ -324,7 +324,7 @@ class _SignupDetailScreenState extends State<SignupDetailScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
 
-    final choice = await showDialog<(int, int)>(
+    final choice = await showDialog<(int, int, String)>(
       context: context,
       builder: (_) => _AcceptDialog(options: options, isPtt: _r?.isPtt == true),
     );
@@ -332,7 +332,7 @@ class _SignupDetailScreenState extends State<SignupDetailScreen> {
 
     setState(() => _busy = true);
     try {
-      await Api.acceptSignup(widget.id, choice.$1, choice.$2);
+      await Api.acceptSignup(widget.id, choice.$1, choice.$2, choice.$3);
       if (!mounted) return;
       _snack('تم قبول الطلب وإنشاء حساب السائق');
       Navigator.of(context).pop(true);
@@ -583,15 +583,11 @@ class _Row extends StatelessWidget {
           Expanded(
             child: copyable
                 ? InkWell(
-                    onLongPress: () {
-                      Clipboard.setData(ClipboardData(text: v));
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text('تم نسخ $v'),
-                          duration: const Duration(seconds: 1)));
-                    },
+                    onLongPress: () => copyToClipboard(context, v, what: label),
                     child: text)
                 : text,
           ),
+          if (copyable) CopyButton(v, what: label),
         ],
       ),
     );
@@ -680,7 +676,8 @@ class _FullImage extends StatelessWidget {
   }
 }
 
-/// Partner + service type pickers. Resolves with (partnerId, serviceId).
+/// Partner, service type and billing type pickers.
+/// Resolves with (partnerId, serviceId, billingType).
 class _AcceptDialog extends StatefulWidget {
   final SignupOptions options;
   final bool isPtt;
@@ -693,10 +690,21 @@ class _AcceptDialog extends StatefulWidget {
 class _AcceptDialogState extends State<_AcceptDialog> {
   int? _partner;
   int? _service;
+  String? _billing;
+
+  /// Drivers.BillingType values, same as the dashboard's driver form.
+  static const _billingTypes = [
+    ('D', 'يومي', 'يُخصم الرسم اليومي من محفظة السائق.'),
+    ('M', 'شهري',
+        'يُحتسب اشتراك هذا الشهر تلقائيًا: كامل القيمة إذا بقي أكثر من 15 يومًا، وإلا نصفها.'),
+    ('F', 'مجاني', 'لا رسوم يومية ولا اشتراك شهري.'),
+  ];
 
   @override
   void initState() {
     super.initState();
+    // PTT-only users have always been billed monthly.
+    if (widget.isPtt) _billing = 'M';
     // PTT requests have one sensible service type; preselect it when found.
     if (widget.isPtt) {
       for (final s in widget.options.serviceTypes) {
@@ -737,6 +745,27 @@ class _AcceptDialogState extends State<_AcceptDialog> {
             ],
             onChanged: (v) => setState(() => _service = v),
           ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: _billing,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'نوع الفوترة'),
+            items: [
+              for (final b in _billingTypes)
+                DropdownMenuItem(value: b.$1, child: Text(b.$2)),
+            ],
+            onChanged: (v) => setState(() => _billing = v),
+          ),
+          if (_billing != null) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                _billingTypes.firstWhere((b) => b.$1 == _billing).$3,
+                style: const TextStyle(fontSize: 12, color: Color(0xFF667781)),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           const Text('سيتم إنشاء حساب السائق وإرسال رسالة نصية له.',
               style: TextStyle(fontSize: 12, color: Color(0xFF667781))),
@@ -745,9 +774,9 @@ class _AcceptDialogState extends State<_AcceptDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
         FilledButton(
-          onPressed: _partner == null || _service == null
+          onPressed: _partner == null || _service == null || _billing == null
               ? null
-              : () => Navigator.pop(context, (_partner!, _service!)),
+              : () => Navigator.pop(context, (_partner!, _service!, _billing!)),
           child: const Text('قبول'),
         ),
       ],

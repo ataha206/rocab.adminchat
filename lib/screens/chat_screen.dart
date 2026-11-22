@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/api.dart';
+import '../core/copy.dart';
 import '../core/realtime.dart';
 import 'user_profile_screen.dart';
 
@@ -229,6 +230,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           ),
         ),
         actions: [
+          if (c.mobile != null && c.mobile!.isNotEmpty)
+            IconButton(
+                icon: const Icon(Icons.copy_rounded),
+                tooltip: 'نسخ رقم الهاتف',
+                onPressed: () => copyToClipboard(context, c.mobile!, what: 'رقم الهاتف')),
           IconButton(
               icon: const Icon(Icons.person_search_outlined),
               tooltip: 'ملف المستخدم',

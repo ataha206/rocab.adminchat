@@ -95,6 +95,12 @@ class UserProfile {
   final String? nationalId;
   final String? licenseNumber;
   final DateTime? licenseExpiresAt;
+  /// Driver: wallet in debit and blocked by the billing code.
+  final bool blockedForDebit;
+  /// Driver: running subscription extension (تمديد الاشتراك), if any.
+  final DateTime? extendedUntil;
+  /// Driver: "يومي" / "شهري" / "مجاني".
+  final String? billingType;
 
   bool get isDriver => userType == 'driver';
 
@@ -129,7 +135,10 @@ class UserProfile {
         partner = j['partner'] as String?,
         nationalId = j['nationalId'] as String?,
         licenseNumber = j['licenseNumber'] as String?,
-        licenseExpiresAt = _date(j['licenseExpiresAt']);
+        licenseExpiresAt = _date(j['licenseExpiresAt']),
+        blockedForDebit = j['blockedForDebit'] == true,
+        extendedUntil = _date(j['extendedUntil']),
+        billingType = j['billingType'] as String?;
 }
 
 /// One ride as seen from the chatted user's side (GET /rides).
@@ -211,6 +220,67 @@ class WalletEntry {
         notes = j['notes'] as String?,
         rideId = (j['rideId'] as num?)?.toInt(),
         isBonus = j['isBonus'] == true;
+}
+
+/// One ride in full (GET /rides/{id}) — same data as the /admin/rides modal.
+/// Most values arrive already formatted by the server (dates, money), so
+/// they are kept as display strings.
+class RideDetails {
+  final Map<String, dynamic> trip;
+  final Map<String, dynamic> rider;
+  final Map<String, dynamic> driver;
+  final Map<String, dynamic> invoice;
+  final List<RideDispatch> dispatching;
+  final List<RideChatLine> chat;
+
+  RideDetails.fromJson(Map<String, dynamic> j)
+      : trip = _map(j['trip']),
+        rider = _map(j['rider']),
+        driver = _map(j['driver']),
+        invoice = _map(j['invoice']),
+        dispatching = ((j['dispatching'] as List?) ?? const [])
+            .map((e) => RideDispatch.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        chat = ((j['chat'] as List?) ?? const [])
+            .map((e) => RideChatLine.fromJson(e as Map<String, dynamic>))
+            .toList();
+
+  static Map<String, dynamic> _map(dynamic v) =>
+      v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
+
+  /// Value as display text; null when missing, empty or "—".
+  static String? text(Map<String, dynamic> m, String key) {
+    final v = m[key];
+    if (v == null) return null;
+    final s = v is double
+        ? (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2))
+        : v.toString().trim();
+    return s.isEmpty || s == '—' || s == '-' ? null : s;
+  }
+}
+
+class RideDispatch {
+  final int driverId;
+  final String? driverName;
+  final String? time;
+  final String statusCode;
+  final String status;
+  RideDispatch.fromJson(Map<String, dynamic> j)
+      : driverId = (j['driverId'] as num?)?.toInt() ?? 0,
+        driverName = j['driverName'] as String?,
+        time = j['time'] as String?,
+        statusCode = (j['statusCode'] ?? '').toString().trim(),
+        status = j['status'] as String? ?? '—';
+}
+
+class RideChatLine {
+  final bool fromDriver;
+  final String message;
+  final DateTime? time;
+  RideChatLine.fromJson(Map<String, dynamic> j)
+      : fromDriver = j['fromDriver'] == true,
+        message = j['message'] as String? ?? '',
+        time = _date(j['time']);
 }
 
 /// A pending driver signup request (GET /signups, GET /signups/{id}).
@@ -344,6 +414,7 @@ class Api {
         'invalid_image' => 'نوع الملف غير مدعوم (jpg, png, webp, gif, heic)',
         'user_not_found' => 'المستخدم غير موجود',
         'signup_not_found' => 'طلب الاشتراك غير موجود أو تمت معالجته',
+        'ride_not_found' => 'الرحلة غير موجودة (قد تكون قديمة ومؤرشفة)',
         _ => code,
       };
 
@@ -452,6 +523,20 @@ class Api {
         .toList();
   }
 
+  static Future<RideDetails> rideDetails(int rideId) async {
+    final r = await http.get(_u('/rides/$rideId'), headers: _headers);
+    return RideDetails.fromJson(_decode(r) as Map<String, dynamic>);
+  }
+
+  /// تمديد الاشتراك: a debit-blocked driver may work for the next 24 hours.
+  /// Returns the new end of the extension.
+  static Future<DateTime?> extendDriverSubscription(int driverId) async {
+    final j = _decode(await http.post(
+        _u('/drivers/$driverId/extend-subscription'),
+        headers: _headers)) as Map<String, dynamic>;
+    return _date(j['extendedUntil']);
+  }
+
   // ---- driver signup requests ----
 
   static Future<SignupPage> signups(
@@ -481,11 +566,17 @@ class Api {
     return SignupOptions.fromJson(_decode(r) as Map<String, dynamic>);
   }
 
-  static Future<void> acceptSignup(int id, int partnerId, int serviceId) async {
+  /// [billingType]: 'D' daily, 'M' monthly, 'F' free (Drivers.BillingType).
+  static Future<void> acceptSignup(
+      int id, int partnerId, int serviceId, String billingType) async {
     _decode(await http
         .post(_u('/signups/$id/accept'),
             headers: _headers,
-            body: jsonEncode({'partnerId': partnerId, 'serviceId': serviceId}))
+            body: jsonEncode({
+              'partnerId': partnerId,
+              'serviceId': serviceId,
+              'billingType': billingType,
+            }))
         .timeout(const Duration(seconds: 90)));
   }
 
