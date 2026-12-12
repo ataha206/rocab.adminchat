@@ -64,6 +64,27 @@ class UserSearchResult {
         extra = j['extra'] as String?;
 }
 
+/// One rider ↔ driver block (GET /blocks). For a driver profile the entry is
+/// a rider who blocked him; for a rider profile a driver he blocked.
+class BlockEntry {
+  final int riderId;
+  final int driverId;
+  final String name;
+  final String? mobile;
+  final String? city;
+  final String? plate;
+  final String? partner;
+
+  BlockEntry.fromJson(Map<String, dynamic> j)
+      : riderId = (j['riderId'] as num).toInt(),
+        driverId = (j['driverId'] as num).toInt(),
+        name = j['name'] as String? ?? '؟',
+        mobile = j['mobile'] as String?,
+        city = j['city'] as String?,
+        plate = j['plate'] as String?,
+        partner = j['partner'] as String?;
+}
+
 class ChatMessage {
   final int id;
   final String sender;
@@ -564,6 +585,30 @@ class Api {
     return (_decode(r) as List)
         .map((e) => UserSearchResult.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  // ---- rider ↔ driver blocks ----
+
+  /// Driver: riders who blocked him. Rider: drivers he blocked.
+  static Future<List<BlockEntry>> blocks(int userId, String userType) async {
+    final r = await http.get(
+        _u('/blocks', {'userId': '$userId', 'userType': userType}),
+        headers: _headers);
+    return (_decode(r) as List)
+        .map((e) => BlockEntry.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  static Future<void> addBlock(int riderId, int driverId) async {
+    _decode(await http.post(_u('/blocks'),
+        headers: _headers,
+        body: jsonEncode({'riderId': riderId, 'driverId': driverId})));
+  }
+
+  static Future<void> removeBlock(int riderId, int driverId) async {
+    _decode(await http.post(_u('/blocks/remove'),
+        headers: _headers,
+        body: jsonEncode({'riderId': riderId, 'driverId': driverId})));
   }
 
   static Future<void> registerDevice(String pushToken) async {

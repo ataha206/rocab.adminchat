@@ -9,7 +9,17 @@ import 'chat_screen.dart';
 /// a chat with them — also when they never wrote to support. Sending the first
 /// message creates the conversation (it then shows in the list).
 class NewChatScreen extends StatefulWidget {
-  const NewChatScreen({super.key});
+  /// Picker mode: pops the chosen user instead of opening a chat.
+  final bool pickOnly;
+  /// Restricts the search to 'driver' or 'rider' (hides the filter chips).
+  final String? fixedUserType;
+  final String title;
+  const NewChatScreen({
+    super.key,
+    this.pickOnly = false,
+    this.fixedUserType,
+    this.title = 'رسالة جديدة',
+  });
 
   @override
   State<NewChatScreen> createState() => _NewChatScreenState();
@@ -18,7 +28,7 @@ class NewChatScreen extends StatefulWidget {
 class _NewChatScreenState extends State<NewChatScreen> {
   final _query = TextEditingController();
   Timer? _debounce;
-  String? _userType; // null = all, 'driver', 'rider'
+  late String? _userType = widget.fixedUserType; // null = all, 'driver', 'rider'
   List<UserSearchResult> _results = const [];
   bool _loading = false;
   String? _error;
@@ -64,6 +74,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
   }
 
   void _open(UserSearchResult u) {
+    if (widget.pickOnly) {
+      Navigator.of(context).pop(u);
+      return;
+    }
     Navigator.of(context).pushReplacement(MaterialPageRoute(
         builder: (_) => ChatScreen(conversation: Conversation.start(u))));
   }
@@ -72,7 +86,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
   Widget build(BuildContext context) {
     final q = _query.text.trim();
     return Scaffold(
-      appBar: AppBar(title: const Text('رسالة جديدة')),
+      appBar: AppBar(title: Text(widget.title)),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
@@ -98,7 +112,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
             ),
           ),
         ),
-        Padding(
+        if (widget.fixedUserType == null)
+          Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(children: [
             for (final (type, label) in const [
@@ -134,7 +149,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
-            q.length < 2 ? 'ابحث عن راكب أو سائق لبدء محادثة معه' : (_loading ? '' : 'لا توجد نتائج'),
+            q.length < 2
+                ? (widget.pickOnly ? 'ابحث بالرقم أو الاسم' : 'ابحث عن راكب أو سائق لبدء محادثة معه') : (_loading ? '' : 'لا توجد نتائج'),
             textAlign: TextAlign.center,
             style: const TextStyle(color: Color(0xFF667781)),
           ),

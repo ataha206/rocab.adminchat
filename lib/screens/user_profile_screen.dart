@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../core/api.dart';
 import '../core/copy.dart';
+import 'blocks_tab.dart';
 import 'chat_screen.dart';
 import 'ride_details_screen.dart';
 
@@ -38,7 +39,7 @@ class UserProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         backgroundColor: const Color(0xFFF2F4F5),
         appBar: AppBar(
@@ -59,6 +60,7 @@ class UserProfileScreen extends StatelessWidget {
               Tab(text: 'الملف', icon: Icon(Icons.person_outline, size: 20)),
               Tab(text: 'الرحلات', icon: Icon(Icons.local_taxi_outlined, size: 20)),
               Tab(text: 'المحفظة', icon: Icon(Icons.account_balance_wallet_outlined, size: 20)),
+              Tab(text: 'المحظورون', icon: Icon(Icons.block, size: 20)),
             ],
           ),
         ),
@@ -67,6 +69,7 @@ class UserProfileScreen extends StatelessWidget {
             _ProfileTab(userId: userId, userType: userType),
             _RidesTab(userId: userId, userType: userType),
             _WalletTab(userId: userId, userType: userType),
+            BlocksTab(userId: userId, userType: userType),
           ],
         ),
       ),
