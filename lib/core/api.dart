@@ -15,6 +15,17 @@ class Conversation {
   final DateTime lastSentAt;
   final int unreadCount;
 
+  /// A conversation that may not exist yet: opened from "رسالة جديدة".
+  Conversation.start(UserSearchResult u)
+      : userId = u.userId,
+        userType = u.userType,
+        name = u.name,
+        mobile = u.mobile,
+        city = u.city,
+        lastMessage = '',
+        lastSentAt = DateTime.now(),
+        unreadCount = 0;
+
   Conversation.fromJson(Map<String, dynamic> j)
       : userId = (j['userId'] as num).toInt(),
         userType = j['userType'] as String,
@@ -30,6 +41,27 @@ class Conversation {
         if (city != null && city!.isNotEmpty) city!,
         if (mobile != null && mobile!.isNotEmpty) mobile!,
       ].join(' • ');
+}
+
+/// A rider or driver found by GET /users/search (to start a new chat).
+class UserSearchResult {
+  final int userId;
+  final String userType;
+  final String name;
+  final String? mobile;
+  final String? city;
+  /// Driver: plate number.
+  final String? extra;
+
+  bool get isDriver => userType == 'driver';
+
+  UserSearchResult.fromJson(Map<String, dynamic> j)
+      : userId = (j['userId'] as num).toInt(),
+        userType = j['userType'] as String,
+        name = j['name'] as String? ?? '؟',
+        mobile = j['mobile'] as String?,
+        city = j['city'] as String?,
+        extra = j['extra'] as String?;
 }
 
 class ChatMessage {
@@ -232,12 +264,14 @@ class RideDetails {
   final Map<String, dynamic> invoice;
   final List<RideDispatch> dispatching;
   final List<RideChatLine> chat;
+  final RideMapData map;
 
   RideDetails.fromJson(Map<String, dynamic> j)
       : trip = _map(j['trip']),
         rider = _map(j['rider']),
         driver = _map(j['driver']),
         invoice = _map(j['invoice']),
+        map = RideMapData.fromJson(_map(j['map'])),
         dispatching = ((j['dispatching'] as List?) ?? const [])
             .map((e) => RideDispatch.fromJson(e as Map<String, dynamic>))
             .toList(),
@@ -257,6 +291,57 @@ class RideDetails {
         : v.toString().trim();
     return s.isEmpty || s == '—' || s == '-' ? null : s;
   }
+}
+
+/// Map tab of the ride (same data as the /admin/rides map): labelled stops,
+/// the driven GPS track and the routes suggested to the driver.
+class RideMapData {
+  final List<RideMapPoint> points;
+  /// [lat, lng, driverStatus]: 3 = driving to the rider, 4 = on trip.
+  final List<List<double>> path;
+  final List<RideSuggestedRoute> suggestedRoutes;
+
+  bool get isEmpty => points.isEmpty && path.length < 2 && suggestedRoutes.isEmpty;
+
+  RideMapData.fromJson(Map<String, dynamic> j)
+      : points = ((j['points'] as List?) ?? const [])
+            .map((e) => RideMapPoint.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        path = _coords(j['path']),
+        suggestedRoutes = ((j['suggestedRoutes'] as List?) ?? const [])
+            .map((e) => RideSuggestedRoute.fromJson(e as Map<String, dynamic>))
+            .toList();
+
+  static List<List<double>> _coords(dynamic v) => ((v as List?) ?? const [])
+      .map((p) => (p as List).map((x) => (x as num).toDouble()).toList())
+      .where((p) => p.length >= 2)
+      .toList();
+}
+
+class RideMapPoint {
+  /// R pickup, D drop, A accept, S start, E end, C cancel.
+  final String label;
+  final String title;
+  final double lat;
+  final double lng;
+  RideMapPoint.fromJson(Map<String, dynamic> j)
+      : label = j['label'] as String? ?? '',
+        title = j['title'] as String? ?? '',
+        lat = (j['lat'] as num).toDouble(),
+        lng = (j['lng'] as num).toDouble();
+}
+
+class RideSuggestedRoute {
+  /// "ToPickup" (car → rider) or "Trip" (rider → drop).
+  final String routeKind;
+  /// false = a later recalculation (drawn dashed).
+  final bool isInitial;
+  final List<List<double>> points;
+  bool get isTrip => routeKind.toLowerCase() == 'trip';
+  RideSuggestedRoute.fromJson(Map<String, dynamic> j)
+      : routeKind = j['routeKind'] as String? ?? 'ToPickup',
+        isInitial = j['isInitial'] != false,
+        points = RideMapData._coords(j['points']);
 }
 
 class RideDispatch {
@@ -465,6 +550,20 @@ class Api {
     final streamed = await req.send().timeout(const Duration(seconds: 90));
     final r = await http.Response.fromStream(streamed);
     return ChatMessage.fromJson(_decode(r) as Map<String, dynamic>);
+  }
+
+  /// Riders and drivers matching [query] (mobile in any format, name, plate
+  /// or id) — to start a conversation with someone who has not written yet.
+  static Future<List<UserSearchResult>> searchUsers(String query, {String? userType}) async {
+    final r = await http.get(
+        _u('/users/search', {
+          'q': query,
+          'userType': ?userType,
+        }),
+        headers: _headers);
+    return (_decode(r) as List)
+        .map((e) => UserSearchResult.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   static Future<void> registerDevice(String pushToken) async {

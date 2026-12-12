@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../core/api.dart';
 import '../core/copy.dart';
+import 'chat_screen.dart';
 import 'ride_details_screen.dart';
 
 /// Context for the agent while chatting: who the sender is, their rides and
@@ -11,13 +12,28 @@ class UserProfileScreen extends StatelessWidget {
   final int userId;
   final String userType;
   final String name;
+  /// Shows the "مراسلة" action; off when opened from this user's own chat.
+  final bool showChatAction;
 
   const UserProfileScreen({
     super.key,
     required this.userId,
     required this.userType,
     required this.name,
+    this.showChatAction = true,
   });
+
+  void _openChat(BuildContext context) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ChatScreen(
+        conversation: Conversation.start(UserSearchResult.fromJson({
+          'userId': userId,
+          'userType': userType,
+          'name': name,
+        })),
+      ),
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +43,14 @@ class UserProfileScreen extends StatelessWidget {
         backgroundColor: const Color(0xFFF2F4F5),
         appBar: AppBar(
           title: Text(name, style: const TextStyle(fontSize: 17)),
+          actions: [
+            if (showChatAction)
+              IconButton(
+                icon: const Icon(Icons.chat_outlined),
+                tooltip: 'مراسلة',
+                onPressed: () => _openChat(context),
+              ),
+          ],
           bottom: const TabBar(
             indicatorColor: Colors.white,
             labelColor: Colors.white,

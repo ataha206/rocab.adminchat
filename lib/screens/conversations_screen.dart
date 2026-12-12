@@ -8,6 +8,7 @@ import '../core/realtime.dart';
 import '../core/session.dart';
 import 'chat_screen.dart';
 import 'login_screen.dart';
+import 'new_chat_screen.dart';
 import 'signups_screen.dart';
 
 class ConversationsScreen extends StatefulWidget {
@@ -116,6 +117,15 @@ class _ConversationsScreenState extends State<ConversationsScreen>
             ],
           ),
         ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () async {
+          await Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const NewChatScreen()));
+          _load();
+        },
+        icon: const Icon(Icons.edit_outlined),
+        label: const Text('رسالة جديدة'),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())

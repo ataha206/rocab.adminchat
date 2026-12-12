@@ -3,11 +3,12 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../core/api.dart';
 import '../core/copy.dart';
+import '../widgets/ride_route_map.dart';
 import 'user_profile_screen.dart';
 
 /// One ride in full — the same sections as the ride details modal on
-/// /admin/rides: summary, timeline, trip, rider, driver, invoice, dispatch
-/// attempts and the rider/driver chat. (No map.)
+/// /admin/rides: summary, route map, timeline, trip, rider, driver, invoice,
+/// dispatch attempts and the rider/driver chat.
 class RideDetailsScreen extends StatefulWidget {
   final int rideId;
   const RideDetailsScreen({super.key, required this.rideId});
@@ -117,6 +118,12 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
             ]),
             const SizedBox(height: 6),
           ]),
+
+          // ---- map: route as on the /admin/rides map tab
+          if (!d.map.isEmpty)
+            _Card(title: 'مسار الرحلة', children: [
+              RideRoutePreview(rideId: widget.rideId, data: d.map),
+            ]),
 
           // ---- timeline
           _Card(title: 'المراحل', children: [

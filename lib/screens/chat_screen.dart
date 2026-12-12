@@ -203,6 +203,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _openProfile() {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => UserProfileScreen(
+        showChatAction: false,
         userId: c.userId,
         userType: c.userType,
         name: c.name,
