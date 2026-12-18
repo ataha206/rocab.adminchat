@@ -22,12 +22,17 @@ class Realtime {
   final StreamController<Map<String, dynamic>> _messages =
       StreamController.broadcast();
   final StreamController<int> _reads = StreamController.broadcast();
+  final StreamController<void> _whatsApp = StreamController.broadcast();
   final StreamController<void> _resync = StreamController.broadcast();
 
   Stream<Map<String, dynamic>> get onMessage => _messages.stream;
 
   /// Message ids the user has opened (hub "MessageRead").
   Stream<int> get onMessageRead => _reads.stream;
+
+  /// Something changed in the WhatsApp inbox (a message, a tick, a chat opened):
+  /// reload it. The server sends no details over the hub.
+  Stream<void> get onWhatsApp => _whatsApp.stream;
 
   /// The hub reconnected after being down: reload whatever is on screen.
   Stream<void> get onResync => _resync.stream;
@@ -53,6 +58,7 @@ class Realtime {
         _reads.add((a.first as num).toInt());
       }
     });
+    hub.on('WhatsAppChanged', (_) => _whatsApp.add(null));
     hub.onreconnected(({connectionId}) => _resync.add(null));
     // Automatic reconnect exhausted (or server closed us): try again later
     // ourselves instead of staying silent until the app restarts.

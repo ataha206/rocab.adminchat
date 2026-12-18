@@ -541,6 +541,11 @@ class DriverLead {
   /// Real contacts (calls, SMS, …) — list only.
   final int contacts;
   final LeadContact? lastContact;
+  /// WhatsApp messages from this lead nobody has opened yet (list only).
+  final int unreadWhatsApp;
+
+  /// The lead's conversation in the WhatsApp inbox; null for an unusual number.
+  String? get whatsAppKey => waKeyOfMobile(mobile);
 
   String get typeLabel => leadTypeLabels[driverType] ?? driverType;
   String get statusLabel => leadStatusLabels[status] ?? status;
@@ -564,7 +569,8 @@ class DriverLead {
         contacts = (j['contacts'] as num?)?.toInt() ?? 0,
         lastContact = j['lastContact'] is Map
             ? LeadContact.fromJson(Map<String, dynamic>.from(j['lastContact']))
-            : null;
+            : null,
+        unreadWhatsApp = (j['unreadWhatsApp'] as num?)?.toInt() ?? 0;
 }
 
 class DriverLeadPage {
@@ -606,6 +612,148 @@ class DriverLeadFilter {
   /// Filters other than search and status (shown as a badge on the filter button).
   int get extraCount =>
       (type != null ? 1 : 0) + (cityId != null ? 1 : 0) + (source != null ? 1 : 0);
+}
+
+// ================================================================ WhatsApp
+
+/// The last nine digits of a Palestinian mobile (5xxxxxxxx), the server's
+/// conversation key for 970/972 numbers.
+String? waKeyOfMobile(String mobile) {
+  final digits = mobile.replaceAll(RegExp(r'\D'), '');
+  return RegExp(r'^(?:00)?(?:97[02])?0?(5\d{8})$').firstMatch(digits)?.group(1);
+}
+
+/// Who a WhatsApp number belongs to; the ids are null when there is none.
+class WaContact {
+  final String key;
+  /// Full number, country code first, without "+".
+  final String waId;
+  final String? name;
+  final int? leadId;
+  final int? driverId;
+  final int? riderId;
+  final bool canAddLead;
+
+  /// For display: the mark keeps "+" in front inside Arabic text.
+  String get number => '\u200E+$waId';
+  String get title => name == null || name!.isEmpty ? number : name!;
+
+  /// "سائق • راكب"; empty for a number we do not know.
+  String get kinds => [
+        if (driverId != null) 'سائق',
+        if (leadId != null) 'سائق محتمل',
+        if (riderId != null) 'راكب',
+      ].join(' • ');
+
+  static int? _id(dynamic v) => v is Map ? (v['id'] as num?)?.toInt() : null;
+
+  WaContact.fromJson(Map<String, dynamic> j)
+      : key = j['key'] as String,
+        waId = j['waId'] as String? ?? '',
+        name = j['name'] as String?,
+        leadId = _id(j['lead']),
+        driverId = _id(j['driver']),
+        riderId = _id(j['rider']),
+        canAddLead = j['canAddLead'] == true;
+}
+
+class WaConversation {
+  final String key;
+  final int unread;
+  final WaContact contact;
+  final bool lastFromUs;
+  final String lastBody;
+  final DateTime? lastAt;
+  WaConversation.fromJson(Map<String, dynamic> j)
+      : key = j['key'] as String,
+        unread = (j['unread'] as num?)?.toInt() ?? 0,
+        contact = WaContact.fromJson(j['contact'] as Map<String, dynamic>),
+        lastFromUs = (j['last'] as Map)['direction'] == 'out',
+        lastBody = (j['last'] as Map)['body'] as String? ?? '',
+        lastAt = _date((j['last'] as Map)['createdAt']);
+}
+
+class WaMessage {
+  final int id;
+  final bool fromUs;
+  /// text, template, image, audio, video, document, sticker, …
+  final String type;
+  final String body;
+  final bool hasMedia;
+  final String? fileName;
+  /// sending | sent | delivered | read | failed | received.
+  final String status;
+  final String? error;
+  final DateTime? createdAt;
+  final String? createdBy;
+  final bool unseen;
+
+  bool get isImage => hasMedia && (type == 'image' || type == 'sticker');
+  bool get isAudio => hasMedia && type == 'audio';
+
+  WaMessage.fromJson(Map<String, dynamic> j)
+      : id = (j['id'] as num).toInt(),
+        fromUs = j['direction'] == 'out',
+        type = j['type'] as String? ?? 'text',
+        body = j['body'] as String? ?? '',
+        hasMedia = j['hasMedia'] == true,
+        fileName = j['fileName'] as String?,
+        status = j['status'] as String? ?? '',
+        error = j['error'] as String?,
+        createdAt = _date(j['createdAt']),
+        createdBy = j['createdBy'] as String?,
+        unseen = j['direction'] == 'in' && j['seenAt'] == null;
+}
+
+class WaChat {
+  final WaContact contact;
+  final List<WaMessage> messages;
+  /// Free text is allowed only within 24 hours of the contact's last message.
+  final bool canSendText;
+  final DateTime? windowUntil;
+  /// The opening message for a driver lead, as they will see it.
+  final String? template;
+  WaChat.fromJson(Map<String, dynamic> j)
+      : contact = WaContact.fromJson(j['contact'] as Map<String, dynamic>),
+        messages = ((j['messages'] as List?) ?? const [])
+            .map((e) => WaMessage.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        canSendText = j['canSendText'] == true,
+        windowUntil = _date(j['windowUntil']),
+        template = j['template'] as String?;
+}
+
+/// An approved template; [body] holds {{1}}…{{[variables]}}.
+class WaTemplate {
+  final String name;
+  final String language;
+  final String body;
+  final int variables;
+  WaTemplate.fromJson(Map<String, dynamic> j)
+      : name = j['name'] as String,
+        language = j['language'] as String? ?? 'ar',
+        body = j['body'] as String? ?? '',
+        variables = (j['variables'] as num?)?.toInt() ?? 0;
+
+  /// The text with [values] in place; an empty value keeps its {{n}}.
+  String fill(List<String> values) =>
+      body.replaceAllMapped(RegExp(r'\{\{\s*(\d+)\s*\}\}'), (m) {
+        final i = int.parse(m[1]!) - 1;
+        return i >= 0 && i < values.length && values[i].isNotEmpty
+            ? values[i]
+            : m[0]!;
+      });
+}
+
+/// A driver, lead or rider to write to.
+class WaPerson {
+  final String kind;
+  final String name;
+  final String mobile;
+  WaPerson.fromJson(Map<String, dynamic> j)
+      : kind = j['kind'] as String? ?? '',
+        name = j['name'] as String? ?? '',
+        mobile = j['mobile'] as String? ?? '';
 }
 
 DateTime? _date(dynamic v) =>
@@ -917,5 +1065,90 @@ class Api {
     _decode(await http.post(_u('/driver-leads/$id/contacts'),
         headers: _headers,
         body: jsonEncode({'channel': channel, 'note': note})));
+  }
+
+  // ---- WhatsApp inbox ----
+
+  /// Conversations, latest message first, and how many there are in all.
+  static Future<(int, List<WaConversation>)> waConversations(
+      {String query = '', bool unread = false, int take = 50}) async {
+    final j = _decode(await http.get(
+        _u('/whatsapp', {'q': query, 'unread': '$unread', 'take': '$take'}),
+        headers: _headers)) as Map<String, dynamic>;
+    return (
+      (j['total'] as num).toInt(),
+      (j['items'] as List)
+          .map((e) => WaConversation.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  static Future<WaChat> waChat(String key) async => WaChat.fromJson(
+      _decode(await http.get(_u('/whatsapp/$key'), headers: _headers))
+          as Map<String, dynamic>);
+
+  static Future<void> waSeen(String key) async {
+    _decode(await http.post(_u('/whatsapp/$key/seen'), headers: _headers));
+  }
+
+  static Future<void> waSend(String key, String text) async {
+    _decode(await http.post(_u('/whatsapp/$key'),
+        headers: _headers, body: jsonEncode({'text': text})));
+  }
+
+  /// Sends the opening message to a driver lead.
+  static Future<void> waSendLeadTemplate(String key) async {
+    _decode(await http.post(_u('/whatsapp/$key/template'), headers: _headers));
+  }
+
+  static Future<void> waAddLead(String key, String name, String type) async {
+    _decode(await http.post(_u('/whatsapp/$key/lead'),
+        headers: _headers,
+        body: jsonEncode({'name': name, 'driverType': type})));
+  }
+
+  static Future<List<WaPerson>> waPeople(String query) async {
+    final j = _decode(await http.get(_u('/whatsapp/people', {'q': query}),
+        headers: _headers)) as Map<String, dynamic>;
+    return (j['items'] as List)
+        .map((e) => WaPerson.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  static Future<List<WaTemplate>> waTemplates() async {
+    final j = _decode(
+            await http.get(_u('/whatsapp/templates'), headers: _headers))
+        as Map<String, dynamic>;
+    return (j['items'] as List)
+        .map((e) => WaTemplate.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Sends an approved template to any number; returns the conversation key.
+  static Future<String> waStart(
+      String mobile, WaTemplate template, List<String> values) async {
+    final j = _decode(await http.post(_u('/whatsapp/start'),
+        headers: _headers,
+        body: jsonEncode({
+          'mobile': mobile,
+          'template': template.name,
+          'language': template.language,
+          'values': values,
+        }))) as Map<String, dynamic>;
+    return j['key'] as String;
+  }
+
+  static String waMediaUrl(int messageId) =>
+      _u('/whatsapp/media/$messageId').toString();
+
+  /// For widgets that load a private URL themselves (Image.network).
+  static Map<String, String> get authHeader => _authHeader;
+
+  static Future<http.Response> waMedia(int messageId) async {
+    final r = await http
+        .get(Uri.parse(waMediaUrl(messageId)), headers: _authHeader)
+        .timeout(const Duration(seconds: 90));
+    if (r.statusCode != 200) _decode(r);
+    return r;
   }
 }

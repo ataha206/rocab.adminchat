@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api.dart';
 import '../core/copy.dart';
+import '../core/push.dart';
 import '../core/realtime.dart';
 import '../core/session.dart';
 import 'chat_screen.dart';
@@ -11,6 +12,8 @@ import 'driver_leads_screen.dart';
 import 'login_screen.dart';
 import 'new_chat_screen.dart';
 import 'signups_screen.dart';
+import 'whatsapp_chat_screen.dart';
+import 'whatsapp_inbox_screen.dart';
 
 class ConversationsScreen extends StatefulWidget {
   const ConversationsScreen({super.key});
@@ -26,6 +29,9 @@ class _ConversationsScreenState extends State<ConversationsScreen>
   String? _error;
   StreamSubscription? _sub;
   StreamSubscription? _resyncSub;
+  StreamSubscription? _whatsAppSub;
+  /// WhatsApp conversations with unread messages.
+  int _whatsAppUnread = 0;
   Timer? _poll;
 
   @override
@@ -37,6 +43,11 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     // Any incoming message re-sorts/updates the list.
     _sub = Realtime.instance.onMessage.listen((_) => _load());
     _resyncSub = Realtime.instance.onResync.listen((_) => _load());
+    _whatsAppSub =
+        Realtime.instance.onWhatsApp.listen((_) => _loadWhatsAppUnread());
+    Push.tappedWhatsApp.addListener(_openTappedWhatsApp);
+    // The app may have been started by that tap.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openTappedWhatsApp());
     // Safety net when the socket is down.
     _poll = Timer.periodic(const Duration(seconds: 30), (_) => _load());
   }
@@ -54,11 +65,32 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     _resyncSub?.cancel();
+    _whatsAppSub?.cancel();
+    Push.tappedWhatsApp.removeListener(_openTappedWhatsApp);
     _poll?.cancel();
     super.dispose();
   }
 
+  void _openTappedWhatsApp() {
+    final key = Push.tappedWhatsApp.value;
+    if (key == null || !mounted) return;
+    Push.tappedWhatsApp.value = null;
+    if (key == WhatsAppChatScreen.openKeys.lastOrNull) return;
+    Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => WhatsAppChatScreen(chatKey: key, title: 'واتساب')));
+  }
+
+  Future<void> _loadWhatsAppUnread() async {
+    try {
+      final (total, _) = await Api.waConversations(unread: true, take: 1);
+      if (mounted) setState(() => _whatsAppUnread = total);
+    } catch (_) {
+      // Only a badge: the next refresh tries again.
+    }
+  }
+
   Future<void> _load() async {
+    _loadWhatsAppUnread();
     try {
       final items = await Api.conversations();
       if (!mounted) return;
@@ -93,6 +125,19 @@ class _ConversationsScreenState extends State<ConversationsScreen>
         title: const Text('محادثات الدعم'),
         actions: [
           IconButton(
+            icon: Badge(
+              isLabelVisible: _whatsAppUnread > 0,
+              label: Text('$_whatsAppUnread'),
+              child: const Icon(Icons.chat),
+            ),
+            tooltip: 'واتساب',
+            onPressed: () async {
+              await Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const WhatsAppInboxScreen()));
+              if (mounted) _load();
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.person_add_alt_1_outlined),
             tooltip: 'طلبات اشتراك السائقين',
             onPressed: () => Navigator.of(context).push(
@@ -104,9 +149,9 @@ class _ConversationsScreenState extends State<ConversationsScreen>
             onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const DriverLeadsScreen())),
           ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
           PopupMenuButton<String>(
             onSelected: (v) async {
+              if (v == 'refresh') _load();
               if (v == 'logout') {
                 await Realtime.instance.disconnect();
                 await Session.clear();
@@ -120,6 +165,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
             itemBuilder: (_) => [
               PopupMenuItem(
                   enabled: false, child: Text(Session.userName ?? '')),
+              const PopupMenuItem(value: 'refresh', child: Text('تحديث')),
               const PopupMenuItem(value: 'logout', child: Text('تسجيل الخروج')),
             ],
           ),

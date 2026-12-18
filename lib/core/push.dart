@@ -15,6 +15,14 @@ import 'session.dart';
 class Push {
   static bool _initialized = false;
 
+  /// The WhatsApp conversation of a tapped notification, until a screen opens it.
+  static final ValueNotifier<String?> tappedWhatsApp = ValueNotifier(null);
+
+  static void _onTap(RemoteMessage? m) {
+    final key = m?.data['key'];
+    if (m?.data['type'] == 'whatsapp' && key is String) tappedWhatsApp.value = key;
+  }
+
   static Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
@@ -22,6 +30,8 @@ class Push {
       await Firebase.initializeApp();
       await FirebaseMessaging.instance.requestPermission();
       FirebaseMessaging.instance.onTokenRefresh.listen(_register);
+      FirebaseMessaging.onMessageOpenedApp.listen(_onTap);
+      _onTap(await FirebaseMessaging.instance.getInitialMessage());
       if (kDebugMode) unawaited(_debugLogTokens());
       await registerIfLoggedIn();
     } catch (_) {

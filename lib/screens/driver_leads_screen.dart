@@ -7,6 +7,7 @@ import '../core/api.dart';
 import '../core/copy.dart';
 import 'signups_screen.dart';
 import 'user_profile_screen.dart';
+import 'whatsapp_chat_screen.dart';
 
 final _dateTime = DateFormat('yyyy/MM/dd HH:mm');
 String _fmtDate(DateTime? d) => d == null ? '—' : _dateTime.format(d);
@@ -397,6 +398,15 @@ class _LeadTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600))),
             const SizedBox(width: 6),
+            if (l.unreadWhatsApp > 0) ...[
+              Badge(
+                backgroundColor: const Color(0xFF25D366),
+                label: Text('${l.unreadWhatsApp}'),
+                child: const Icon(Icons.chat,
+                    size: 18, color: _green, semanticLabel: 'رسائل واتساب جديدة'),
+              ),
+              const SizedBox(width: 10),
+            ],
             _StatusChip(l.status),
           ],
         ),
@@ -657,6 +667,16 @@ class _DriverLeadDetailScreenState extends State<DriverLeadDetailScreen> {
     }
   }
 
+  Future<void> _openWhatsApp(String key) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => WhatsAppChatScreen(
+            chatKey: key, title: _lead?.name ?? widget.title)));
+    if (!mounted) return;
+    // Writing to them, or their reply, may have changed the status and the log.
+    _changed = true;
+    _load();
+  }
+
   void _openProfile(int driverId) {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => UserProfileScreen(
@@ -746,6 +766,15 @@ class _DriverLeadDetailScreenState extends State<DriverLeadDetailScreen> {
             if (l.notes != null && l.notes!.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(l.notes!, style: const TextStyle(color: _muted)),
+            ],
+            if (l.whatsAppKey != null) ...[
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: _green),
+                onPressed: () => _openWhatsApp(l.whatsAppKey!),
+                icon: const Icon(Icons.chat, size: 18),
+                label: const Text('محادثة واتساب'),
+              ),
             ],
             if (l.acquiredDriverId != null || l.acquiredSignupId != null) ...[
               const SizedBox(height: 8),
