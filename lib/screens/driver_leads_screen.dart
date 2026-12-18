@@ -25,6 +25,12 @@ Color leadStatusColor(String s) => switch (s) {
       _ => Colors.blueGrey,
     };
 
+IconData leadTypeIcon(String t) => switch (t) {
+      'private' => Icons.directions_car,
+      'vespa' => Icons.two_wheeler,
+      _ => Icons.local_taxi,
+    };
+
 IconData _channelIcon(String c) => switch (c) {
       'call' => Icons.call,
       'whatsapp' => Icons.chat,
@@ -370,7 +376,7 @@ class _LeadTile extends StatelessWidget {
     final line2 = [
       if (l.city != null && l.city!.isNotEmpty) l.city!,
       l.mobile,
-      l.isTaxi ? 'عمومي' : 'خصوصي',
+      l.typeLabel,
     ].join(' • ');
     final last = l.lastContact;
     return Card(
@@ -381,8 +387,7 @@ class _LeadTile extends StatelessWidget {
         onTap: onTap,
         leading: CircleAvatar(
           backgroundColor: leadStatusColor(l.status),
-          child: Icon(l.isTaxi ? Icons.local_taxi : Icons.directions_car,
-              color: Colors.white),
+          child: Icon(leadTypeIcon(l.driverType), color: Colors.white),
         ),
         title: Row(
           children: [
@@ -456,6 +461,7 @@ class _FilterSheetState extends State<_FilterSheet> {
               ButtonSegment(value: null, label: Text('الكل')),
               ButtonSegment(value: 'taxi', label: Text('عمومي')),
               ButtonSegment(value: 'private', label: Text('خصوصي')),
+              ButtonSegment(value: 'vespa', label: Text('فيزبا')),
             ],
             selected: {_type},
             showSelectedIcon: false,
@@ -547,6 +553,7 @@ class _DriverLeadDetailScreenState extends State<DriverLeadDetailScreen> {
   bool _loading = true;
   bool _busy = false;
   bool _changed = false;
+  late String? _cityName = widget.city;
 
   @override
   void initState() {
@@ -557,7 +564,7 @@ class _DriverLeadDetailScreenState extends State<DriverLeadDetailScreen> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final (lead, contacts) = await Api.driverLead(widget.id, cityName: widget.city);
+      final (lead, contacts) = await Api.driverLead(widget.id, cityName: _cityName);
       if (!mounted) return;
       setState(() {
         _lead = lead;
@@ -601,6 +608,47 @@ class _DriverLeadDetailScreenState extends State<DriverLeadDetailScreen> {
       await Api.addDriverLeadContact(widget.id, result.$1, result.$2);
       _changed = true;
       _snack('تم تسجيل التواصل');
+      await _load();
+    } catch (e) {
+      _snack(_errText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Edit the vehicle type and the city together (one dialog).
+  Future<void> _editTypeCity() async {
+    final l = _lead;
+    if (l == null || _busy) return;
+    setState(() => _busy = true);
+    DriverLeadOptions? options;
+    try {
+      options = await Api.driverLeadOptions();
+    } catch (e) {
+      _snack(_errText(e));
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (options == null) return;
+
+    final result = await showDialog<(String, int)>(
+      context: context,
+      builder: (_) => _TypeCityDialog(
+          type: l.driverType, cityId: l.cityId, cities: options!.cities),
+    );
+    if (result == null || !mounted) return;
+    final (type, cityId) = result;
+    if (type == l.driverType && cityId == (l.cityId ?? 0)) return;
+
+    setState(() => _busy = true);
+    try {
+      await Api.setDriverLeadTypeCity(widget.id, type: type, cityId: cityId);
+      _changed = true;
+      _snack('تم الحفظ');
+      // GET /driver-leads/{id} has no city name: take it from the options.
+      _cityName = cityId == 0
+          ? null
+          : options.cities.where((c) => c.id == cityId).firstOrNull?.name;
       await _load();
     } catch (e) {
       _snack(_errText(e));
@@ -689,8 +737,8 @@ class _DriverLeadDetailScreenState extends State<DriverLeadDetailScreen> {
             ),
             const SizedBox(height: 8),
             _row('الهاتف', l.mobile, copy: true),
-            _row('النوع', l.isTaxi ? 'عمومي' : 'خصوصي'),
-            _row('المدينة', l.city),
+            _row('النوع', l.typeLabel, onEdit: _busy ? null : _editTypeCity),
+            _row('المدينة', l.city ?? 'بدون', onEdit: _busy ? null : _editTypeCity),
             _row('المصدر', l.source),
             _row('أُضيف', _fmtDate(l.createdAt)),
             _row('آخر تواصل', l.lastContactAt == null ? null : _fmtDate(l.lastContactAt)),
@@ -780,7 +828,8 @@ class _DriverLeadDetailScreenState extends State<DriverLeadDetailScreen> {
         ),
       );
 
-  Widget _row(String label, String? value, {bool copy = false}) {
+  Widget _row(String label, String? value,
+      {bool copy = false, VoidCallback? onEdit}) {
     if (value == null || value.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -791,6 +840,15 @@ class _DriverLeadDetailScreenState extends State<DriverLeadDetailScreen> {
               child: Text(label, style: const TextStyle(color: _muted))),
           Expanded(child: Text(value)),
           if (copy) CopyButton(value, what: label),
+          if (onEdit != null)
+            IconButton(
+              icon: const Icon(Icons.edit_outlined, size: 18, color: _green),
+              tooltip: 'تعديل',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 26),
+              onPressed: onEdit,
+            ),
         ],
       ),
     );
@@ -857,6 +915,73 @@ class _ContactDialogState extends State<_ContactDialog> {
           onPressed: needsNote
               ? null
               : () => Navigator.of(context).pop((_channel, _note.text.trim())),
+          child: const Text('حفظ'),
+        ),
+      ],
+    );
+  }
+}
+
+class _TypeCityDialog extends StatefulWidget {
+  final String type;
+  final int? cityId;
+  final List<IdName> cities;
+  const _TypeCityDialog(
+      {required this.type, required this.cityId, required this.cities});
+
+  @override
+  State<_TypeCityDialog> createState() => _TypeCityDialogState();
+}
+
+class _TypeCityDialogState extends State<_TypeCityDialog> {
+  late String _type =
+      leadTypeLabels.containsKey(widget.type) ? widget.type : 'taxi';
+  /// 0 = no city.
+  late int _cityId = widget.cities.any((c) => c.id == widget.cityId)
+      ? widget.cityId!
+      : 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('نوع المركبة والمدينة'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SegmentedButton<String>(
+            segments: leadTypeLabels.entries
+                .map((e) => ButtonSegment(
+                    value: e.key,
+                    icon: Icon(leadTypeIcon(e.key), size: 18),
+                    label: Text(e.value)))
+                .toList(),
+            selected: {_type},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => setState(() => _type = s.first),
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<int>(
+            initialValue: _cityId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+                labelText: 'المدينة', border: OutlineInputBorder(), isDense: true),
+            items: [
+              const DropdownMenuItem(value: 0, child: Text('بدون مدينة')),
+              ...widget.cities
+                  .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name))),
+            ],
+            onChanged: (v) => setState(() => _cityId = v ?? 0),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('إلغاء')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: _green),
+          onPressed: () => Navigator.of(context).pop((_type, _cityId)),
           child: const Text('حفظ'),
         ),
       ],

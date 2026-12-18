@@ -487,6 +487,13 @@ const leadStatusLabels = {
   'not_applicable': 'غير مناسب',
 };
 
+/// Vehicle types (DriverLeadService.Types).
+const leadTypeLabels = {
+  'taxi': 'عمومي',
+  'private': 'خصوصي',
+  'vespa': 'فيزبا',
+};
+
 /// Contact-log channels an admin can add (DriverLeadService.Channels).
 const leadChannelLabels = {
   'call': 'اتصال',
@@ -518,7 +525,7 @@ class DriverLead {
   final int id;
   final String name;
   final String mobile;
-  /// "taxi" | "private".
+  /// "taxi" | "private" | "vespa".
   final String driverType;
   final int? cityId;
   final String? city;
@@ -535,7 +542,7 @@ class DriverLead {
   final int contacts;
   final LeadContact? lastContact;
 
-  bool get isTaxi => driverType != 'private';
+  String get typeLabel => leadTypeLabels[driverType] ?? driverType;
   String get statusLabel => leadStatusLabels[status] ?? status;
 
   DriverLead.fromJson(Map<String, dynamic> j, {String? cityName})
@@ -895,6 +902,14 @@ class Api {
   static Future<void> setDriverLeadStatus(int id, String status) async {
     _decode(await http.post(_u('/driver-leads/$id/status'),
         headers: _headers, body: jsonEncode({'status': status})));
+  }
+
+  /// Changes the vehicle type and/or city; [cityId] 0 clears the city.
+  static Future<void> setDriverLeadTypeCity(int id,
+      {String? type, int? cityId}) async {
+    _decode(await http.post(_u('/driver-leads/$id/type-city'),
+        headers: _headers,
+        body: jsonEncode({'type': type, 'cityId': cityId})));
   }
 
   static Future<void> addDriverLeadContact(
