@@ -475,6 +475,132 @@ class SignupOptions {
             .toList();
 }
 
+// ---- السائقون المحتملون (driver leads) ----
+
+/// Lead statuses as the backend names them (DriverLeadService.Statuses).
+const leadStatusLabels = {
+  'lead': 'جديد',
+  'contacted': 'تم التواصل',
+  'interested': 'مهتم',
+  'acquired': 'سجّل',
+  'lost': 'غير مهتم',
+  'not_applicable': 'غير مناسب',
+};
+
+/// Contact-log channels an admin can add (DriverLeadService.Channels).
+const leadChannelLabels = {
+  'call': 'اتصال',
+  'whatsapp': 'واتساب',
+  'sms': 'SMS',
+  'visit': 'زيارة',
+  'note': 'ملاحظة',
+};
+
+String leadChannelLabel(String c) => switch (c) {
+      'status' => 'تغيير الحالة',
+      'system' => 'النظام',
+      _ => leadChannelLabels[c] ?? c,
+    };
+
+class LeadContact {
+  final String channel;
+  final String? note;
+  final DateTime? createdAt;
+  final String? createdBy;
+  LeadContact.fromJson(Map<String, dynamic> j)
+      : channel = j['channel'] as String? ?? 'note',
+        note = j['note'] as String?,
+        createdAt = _date(j['createdAt']),
+        createdBy = j['createdBy'] as String?;
+}
+
+class DriverLead {
+  final int id;
+  final String name;
+  final String mobile;
+  /// "taxi" | "private".
+  final String driverType;
+  final int? cityId;
+  final String? city;
+  String status;
+  final String? source;
+  final String? notes;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+  final DateTime? lastContactAt;
+  final DateTime? acquiredAt;
+  final int? acquiredDriverId;
+  final int? acquiredSignupId;
+  /// Real contacts (calls, SMS, …) — list only.
+  final int contacts;
+  final LeadContact? lastContact;
+
+  bool get isTaxi => driverType != 'private';
+  String get statusLabel => leadStatusLabels[status] ?? status;
+
+  DriverLead.fromJson(Map<String, dynamic> j, {String? cityName})
+      : id = (j['id'] as num).toInt(),
+        name = j['name'] as String? ?? '؟',
+        mobile = j['mobile'] as String? ?? '',
+        driverType = j['driverType'] as String? ?? 'taxi',
+        cityId = (j['cityId'] as num?)?.toInt(),
+        city = j['city'] as String? ?? cityName,
+        status = j['status'] as String? ?? 'lead',
+        source = j['source'] as String?,
+        notes = j['notes'] as String?,
+        createdAt = _date(j['createdAt']),
+        updatedAt = _date(j['updatedAt']),
+        lastContactAt = _date(j['lastContactAt']),
+        acquiredAt = _date(j['acquiredAt']),
+        acquiredDriverId = (j['acquiredDriverId'] as num?)?.toInt(),
+        acquiredSignupId = (j['acquiredSignupId'] as num?)?.toInt(),
+        contacts = (j['contacts'] as num?)?.toInt() ?? 0,
+        lastContact = j['lastContact'] is Map
+            ? LeadContact.fromJson(Map<String, dynamic>.from(j['lastContact']))
+            : null;
+}
+
+class DriverLeadPage {
+  final int total;
+  /// Per-status counts under every filter except the status itself.
+  final Map<String, int> counts;
+  final List<DriverLead> items;
+  DriverLeadPage.fromJson(Map<String, dynamic> j)
+      : total = (j['total'] as num?)?.toInt() ?? 0,
+        counts = ((j['counts'] as Map?) ?? const {})
+            .map((k, v) => MapEntry(k.toString(), (v as num).toInt())),
+        items = ((j['items'] as List?) ?? const [])
+            .map((e) => DriverLead.fromJson(e as Map<String, dynamic>))
+            .toList();
+}
+
+class DriverLeadOptions {
+  final List<IdName> cities;
+  final List<String> sources;
+  DriverLeadOptions.fromJson(Map<String, dynamic> j)
+      : cities = ((j['cities'] as List?) ?? const [])
+            .map((e) => IdName.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        sources = ((j['sources'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .toList();
+}
+
+class DriverLeadFilter {
+  final String query;
+  /// null = all.
+  final String? status;
+  final String? type;
+  final int? cityId;
+  final String? source;
+  const DriverLeadFilter(
+      {this.query = '', this.status, this.type, this.cityId, this.source});
+
+  /// Filters other than search and status (shown as a badge on the filter button).
+  int get extraCount =>
+      (type != null ? 1 : 0) + (cityId != null ? 1 : 0) + (source != null ? 1 : 0);
+}
+
 DateTime? _date(dynamic v) =>
     v is String && v.isNotEmpty ? DateTime.tryParse(v) : null;
 
@@ -521,6 +647,7 @@ class Api {
         'user_not_found' => 'المستخدم غير موجود',
         'signup_not_found' => 'طلب الاشتراك غير موجود أو تمت معالجته',
         'ride_not_found' => 'الرحلة غير موجودة (قد تكون قديمة ومؤرشفة)',
+        'lead_not_found' => 'السجل غير موجود (ربما حُذف)',
         _ => code,
       };
 
@@ -727,5 +854,53 @@ class Api {
   static Future<void> rejectSignup(int id, String reason) async {
     _decode(await http.post(_u('/signups/$id/reject'),
         headers: _headers, body: jsonEncode({'reason': reason})));
+  }
+
+  // ---- السائقون المحتملون (driver leads) ----
+
+  static Future<DriverLeadPage> driverLeads(DriverLeadFilter f,
+      {int page = 1, int pageSize = 30}) async {
+    final r = await http.get(
+        _u('/driver-leads', {
+          if (f.query.isNotEmpty) 'q': f.query,
+          'status': ?f.status,
+          'type': ?f.type,
+          if (f.cityId != null) 'cityId': '${f.cityId}',
+          'source': ?f.source,
+          'page': '$page',
+          'pageSize': '$pageSize',
+        }),
+        headers: _headers);
+    return DriverLeadPage.fromJson(_decode(r) as Map<String, dynamic>);
+  }
+
+  static Future<DriverLeadOptions> driverLeadOptions() async {
+    final r = await http.get(_u('/driver-leads/options'), headers: _headers);
+    return DriverLeadOptions.fromJson(_decode(r) as Map<String, dynamic>);
+  }
+
+  /// One lead with its full contact log, newest first.
+  static Future<(DriverLead, List<LeadContact>)> driverLead(int id,
+      {String? cityName}) async {
+    final j = _decode(await http.get(_u('/driver-leads/$id'), headers: _headers))
+        as Map<String, dynamic>;
+    final lead = DriverLead.fromJson(
+        Map<String, dynamic>.from(j['lead'] as Map), cityName: cityName);
+    final contacts = ((j['contacts'] as List?) ?? const [])
+        .map((e) => LeadContact.fromJson(e as Map<String, dynamic>))
+        .toList();
+    return (lead, contacts);
+  }
+
+  static Future<void> setDriverLeadStatus(int id, String status) async {
+    _decode(await http.post(_u('/driver-leads/$id/status'),
+        headers: _headers, body: jsonEncode({'status': status})));
+  }
+
+  static Future<void> addDriverLeadContact(
+      int id, String channel, String note) async {
+    _decode(await http.post(_u('/driver-leads/$id/contacts'),
+        headers: _headers,
+        body: jsonEncode({'channel': channel, 'note': note})));
   }
 }

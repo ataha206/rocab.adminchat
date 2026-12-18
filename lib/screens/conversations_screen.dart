@@ -7,6 +7,7 @@ import '../core/copy.dart';
 import '../core/realtime.dart';
 import '../core/session.dart';
 import 'chat_screen.dart';
+import 'driver_leads_screen.dart';
 import 'login_screen.dart';
 import 'new_chat_screen.dart';
 import 'signups_screen.dart';
@@ -96,6 +97,12 @@ class _ConversationsScreenState extends State<ConversationsScreen>
             tooltip: 'طلبات اشتراك السائقين',
             onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const SignupsScreen())),
+          ),
+          IconButton(
+            icon: const Icon(Icons.contact_phone_outlined),
+            tooltip: 'السائقون المحتملون',
+            onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const DriverLeadsScreen())),
           ),
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
           PopupMenuButton<String>(
