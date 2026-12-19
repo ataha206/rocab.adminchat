@@ -18,6 +18,14 @@ const _muted = Color(0xFF667781);
 const _green = Color(0xFF128C7E);
 final _stamp = DateFormat('yyyy/MM/dd HH:mm');
 
+/// Above the reply box; the first two open the right store for the phone.
+/// Also on the dashboard: LINKS in whatsapp-chat.js.
+const _quickLinks = {
+  'تطبيق السائق': 'https://rocab.arttech.ps/driver',
+  'تطبيق الراكب': 'https://rocab.arttech.ps/app',
+  'موقع رُكّاب': 'https://rocab.arttech.ps',
+};
+
 String _errText(Object e) => e.toString().replaceFirst('Exception: ', '');
 
 /// One WhatsApp conversation. Free text within 24 hours of the contact's last
@@ -394,7 +402,12 @@ class _WhatsAppChatScreenState extends State<WhatsAppChatScreen>
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                child: chat.canSendText ? _composer() : _closedWindow(chat),
+                child: chat.canSendText
+                    ? Column(mainAxisSize: MainAxisSize.min, children: [
+                        _links(),
+                        _composer(),
+                      ])
+                    : _closedWindow(chat),
               ),
             ),
         ]),
@@ -610,6 +623,43 @@ class _WhatsAppChatScreenState extends State<WhatsAppChatScreen>
 
   static String _mmss(Duration d) =>
       '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  /// Puts a link in the reply box, not sent, so some words can be added.
+  void _insertLink(String url) {
+    final value = _input.value;
+    final at = value.selection.isValid
+        ? value.selection
+        : TextSelection.collapsed(offset: value.text.length);
+    final before = at.textBefore(value.text), after = at.textAfter(value.text);
+    final start = before.isEmpty || before.trimRight() != before
+        ? '$before$url'
+        : '$before\n$url';
+    _input.value = TextEditingValue(
+      text: after.isEmpty || after.trimLeft() != after
+          ? '$start$after'
+          : '$start\n$after',
+      selection: TextSelection.collapsed(offset: start.length),
+    );
+  }
+
+  Widget _links() => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            for (final MapEntry(key: label, value: url) in _quickLinks.entries)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 6),
+                child: ActionChip(
+                  label: Text(label),
+                  visualDensity: VisualDensity.compact,
+                  backgroundColor: Colors.white,
+                  onPressed: () => _insertLink(url),
+                ),
+              ),
+          ]),
+        ),
+      );
 
   Widget _composer() => Row(
         crossAxisAlignment: CrossAxisAlignment.end,
