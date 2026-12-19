@@ -9,6 +9,7 @@ import 'package:open_filex/open_filex.dart';
 import '../core/api.dart';
 import '../core/copy.dart';
 import '../core/realtime.dart';
+import '../widgets/image_attach.dart';
 import 'driver_leads_screen.dart';
 import 'user_profile_screen.dart';
 import 'whatsapp_start_screen.dart';
@@ -148,6 +149,26 @@ class _WhatsAppChatScreenState extends State<WhatsAppChatScreen>
       await Api.waSend(_key, text);
       // Only what was sent: they may already be typing the next one.
       if (mounted && _input.text.trim() == text) _input.clear();
+    });
+  }
+
+  Future<void> _sendImage() async {
+    if (_sending) return;
+    final typed = _input.text;
+    final (File, String)? picked;
+    try {
+      picked = await pickImageWithCaption(context, typed,
+          maxCaptionLength: Api.waMaxCaption);
+    } catch (_) {
+      _snack('تعذر الوصول إلى الصور، تحقق من الأذونات');
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final (file, caption) = picked;
+    await _run(() async {
+      await Api.waSendImage(_key, file, caption);
+      // The typed text went out as the caption.
+      if (mounted && _input.text == typed) _input.clear();
     });
   }
 
@@ -326,7 +347,7 @@ class _WhatsAppChatScreenState extends State<WhatsAppChatScreen>
               Text(
                   [
                     if ((c.name ?? '').isNotEmpty) c.number,
-                    c.kinds.isEmpty ? 'رقم غير مسجّل عندنا' : c.kinds,
+                    c.info,
                   ].join(' • '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -603,12 +624,17 @@ class _WhatsAppChatScreenState extends State<WhatsAppChatScreen>
                 minLines: 1,
                 maxLines: 5,
                 maxLength: 4096,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
+                  suffixIcon: IconButton(
+                    tooltip: 'إرسال صورة',
+                    onPressed: _sending ? null : _sendImage,
+                    icon: const Icon(Icons.photo_camera_outlined, color: _muted),
+                  ),
                   hintText: 'اكتب ردك…',
                   counterText: '',
                   border: InputBorder.none,
                   contentPadding:
-                      EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                 ),
               ),
             ),

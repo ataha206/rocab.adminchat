@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../core/api.dart';
 import '../core/copy.dart';
 import '../core/realtime.dart';
+import '../widgets/image_attach.dart';
 import 'user_profile_screen.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -21,7 +21,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   List<ChatMessage> _messages = const [];
   final _input = TextEditingController();
   final _scroll = ScrollController();
-  final _picker = ImagePicker();
   bool _sending = false;
   StreamSubscription? _sub;
   StreamSubscription? _readSub;
@@ -116,51 +115,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Gallery/camera sheet → preview with caption → upload.
   Future<void> _attach() async {
     if (_sending) return;
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('من المعرض'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('تصوير'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (source == null) return;
-
-    XFile? picked;
+    final (File, String)? picked;
     try {
-      picked = await _picker.pickImage(
-        source: source,
-        imageQuality: 80,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        requestFullMetadata: false,
-      );
+      picked = await pickImageWithCaption(context, _input.text);
     } catch (_) {
       _showError('تعذر الوصول إلى الصور، تحقق من الأذونات');
       return;
     }
-    if (picked == null || !mounted) return;
-
-    final file = File(picked.path);
-    final caption = await _ImagePreviewSheet.show(context, file, _input.text);
-    if (caption == null || !mounted) return; // cancelled
+    if (picked == null || !mounted) return; // cancelled
+    final (file, caption) = picked;
 
     setState(() => _sending = true);
     try {
-      await Api.sendImage(c.userId, c.userType, file, caption.trim());
+      await Api.sendImage(c.userId, c.userType, file, caption);
       _input.clear();
       await _load();
     } catch (e) {
@@ -440,91 +407,6 @@ class _NetworkImage extends StatelessWidget {
         child: const Center(
             child: Icon(Icons.broken_image_outlined,
                 color: Color(0xFF667781), size: 36)),
-      ),
-    );
-  }
-}
-
-/// Bottom sheet: picked image + editable caption. Resolves with the caption
-/// (possibly empty) on send, null on cancel.
-class _ImagePreviewSheet extends StatefulWidget {
-  final File file;
-  final String initialCaption;
-  const _ImagePreviewSheet(
-      {required this.file, required this.initialCaption});
-
-  static Future<String?> show(
-          BuildContext context, File file, String initialCaption) =>
-      showModalBottomSheet<String>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (_) =>
-            _ImagePreviewSheet(file: file, initialCaption: initialCaption),
-      );
-
-  @override
-  State<_ImagePreviewSheet> createState() => _ImagePreviewSheetState();
-}
-
-class _ImagePreviewSheetState extends State<_ImagePreviewSheet> {
-  late final _caption = TextEditingController(text: widget.initialCaption);
-
-  @override
-  void dispose() {
-    _caption.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottomInset),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.45),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Image.file(widget.file, fit: BoxFit.contain),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _caption,
-            minLines: 1,
-            maxLines: 3,
-            decoration: InputDecoration(
-              hintText: 'أضف تعليقًا (اختياري)',
-              filled: true,
-              border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('إلغاء'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: () => Navigator.pop(context, _caption.text),
-                  icon: const Icon(Icons.send),
-                  label: const Text('إرسال'),
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }

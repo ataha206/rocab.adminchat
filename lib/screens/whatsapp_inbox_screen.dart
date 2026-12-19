@@ -12,7 +12,7 @@ const _muted = Color(0xFF667781);
 const _unreadGreen = Color(0xFF25D366);
 
 /// The WhatsApp inbox (/admin/whatsapp): every conversation on our number,
-/// search, unread filter and starting a conversation with a template.
+/// search, filters and starting a conversation with a template.
 class WhatsAppInboxScreen extends StatefulWidget {
   const WhatsAppInboxScreen({super.key});
 
@@ -29,6 +29,8 @@ class _WhatsAppInboxScreenState extends State<WhatsAppInboxScreen>
   int _total = 0;
   int _take = _pageSize;
   bool _unreadOnly = false;
+  /// The contact wrote last and we have not answered.
+  bool _unansweredOnly = false;
   bool _loading = true;
   String? _error;
   /// Bumped on each load so a slow older response is dropped.
@@ -72,7 +74,10 @@ class _WhatsAppInboxScreenState extends State<WhatsAppInboxScreen>
     final gen = ++_gen;
     try {
       final (total, items) = await Api.waConversations(
-          query: _search.text.trim(), unread: _unreadOnly, take: _take);
+          query: _search.text.trim(),
+          unread: _unreadOnly,
+          unanswered: _unansweredOnly,
+          take: _take);
       if (!mounted || gen != _gen) return;
       setState(() {
         _total = total;
@@ -126,33 +131,41 @@ class _WhatsAppInboxScreenState extends State<WhatsAppInboxScreen>
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-          child: Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _search,
-                textInputAction: TextInputAction.search,
-                onChanged: (_) {
-                  _debounce?.cancel();
-                  _debounce = Timer(const Duration(milliseconds: 400), _reset);
-                },
-                decoration: InputDecoration(
-                  hintText: 'بحث بالاسم أو الرقم',
-                  prefixIcon: const Icon(Icons.search),
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                  isDense: true,
-                ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              onChanged: (_) {
+                _debounce?.cancel();
+                _debounce = Timer(const Duration(milliseconds: 400), _reset);
+              },
+              decoration: InputDecoration(
+                hintText: 'بحث بالاسم أو الرقم',
+                prefixIcon: const Icon(Icons.search),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12)),
+                isDense: true,
               ),
             ),
-            const SizedBox(width: 8),
-            FilterChip(
-              label: const Text('غير مقروء'),
-              selected: _unreadOnly,
-              onSelected: (v) {
-                setState(() => _unreadOnly = v);
-                _reset();
-              },
-            ),
+            const SizedBox(height: 4),
+            Wrap(spacing: 8, children: [
+              FilterChip(
+                label: const Text('غير مقروء'),
+                selected: _unreadOnly,
+                onSelected: (v) {
+                  setState(() => _unreadOnly = v);
+                  _reset();
+                },
+              ),
+              FilterChip(
+                label: const Text('لم يُرد عليها'),
+                selected: _unansweredOnly,
+                onSelected: (v) {
+                  setState(() => _unansweredOnly = v);
+                  _reset();
+                },
+              ),
+            ]),
           ]),
         ),
         // A failed refresh keeps the list and says so.
@@ -180,7 +193,11 @@ class _WhatsAppInboxScreenState extends State<WhatsAppInboxScreen>
           Center(
             child: Text(
                 _error ??
-                    (_unreadOnly ? 'لا رسائل غير مقروءة' : 'لا توجد محادثات'),
+                    (_unansweredOnly
+                        ? 'لا محادثات بانتظار رد'
+                        : _unreadOnly
+                            ? 'لا رسائل غير مقروءة'
+                            : 'لا توجد محادثات'),
                 style: const TextStyle(color: _muted)),
           ),
         ],
@@ -204,7 +221,6 @@ class _WhatsAppInboxScreenState extends State<WhatsAppInboxScreen>
         }
         final c = _items[i];
         final unread = c.unread > 0;
-        final kinds = c.contact.kinds;
         return ListTile(
           leading: CircleAvatar(
             backgroundColor: c.contact.driverId != null
@@ -223,7 +239,9 @@ class _WhatsAppInboxScreenState extends State<WhatsAppInboxScreen>
           subtitle: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(kinds.isEmpty ? 'رقم غير مسجّل عندنا' : kinds,
+              Text(c.contact.info,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style:
                       const TextStyle(fontSize: 12, color: Color(0xFF128C7E))),
               Text('${c.lastFromUs ? 'أنت: ' : ''}${c.lastBody}',

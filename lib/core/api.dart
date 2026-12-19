@@ -629,7 +629,9 @@ class WaContact {
   /// Full number, country code first, without "+".
   final String waId;
   final String? name;
+  final String? city;
   final int? leadId;
+  final String? leadStatus;
   final int? driverId;
   final int? riderId;
   final bool canAddLead;
@@ -645,13 +647,22 @@ class WaContact {
         if (riderId != null) 'راكب',
       ].join(' • ');
 
+  /// [kinds], then the lead's status and the city.
+  String get info => [
+        kinds.isEmpty ? 'رقم غير مسجّل عندنا' : kinds,
+        if (leadStatus != null) leadStatusLabels[leadStatus] ?? leadStatus!,
+        if ((city ?? '').isNotEmpty) city!,
+      ].join(' • ');
+
   static int? _id(dynamic v) => v is Map ? (v['id'] as num?)?.toInt() : null;
 
   WaContact.fromJson(Map<String, dynamic> j)
       : key = j['key'] as String,
         waId = j['waId'] as String? ?? '',
         name = j['name'] as String?,
+        city = j['city'] as String?,
         leadId = _id(j['lead']),
+        leadStatus = (j['lead'] as Map?)?['status'] as String?,
         driverId = _id(j['driver']),
         riderId = _id(j['rider']),
         canAddLead = j['canAddLead'] == true;
@@ -1071,9 +1082,17 @@ class Api {
 
   /// Conversations, latest message first, and how many there are in all.
   static Future<(int, List<WaConversation>)> waConversations(
-      {String query = '', bool unread = false, int take = 50}) async {
+      {String query = '',
+      bool unread = false,
+      bool unanswered = false,
+      int take = 50}) async {
     final j = _decode(await http.get(
-        _u('/whatsapp', {'q': query, 'unread': '$unread', 'take': '$take'}),
+        _u('/whatsapp', {
+          'q': query,
+          'unread': '$unread',
+          'unanswered': '$unanswered',
+          'take': '$take',
+        }),
         headers: _headers)) as Map<String, dynamic>;
     return (
       (j['total'] as num).toInt(),
@@ -1094,6 +1113,19 @@ class Api {
   static Future<void> waSend(String key, String text) async {
     _decode(await http.post(_u('/whatsapp/$key'),
         headers: _headers, body: jsonEncode({'text': text})));
+  }
+
+  /// WhatsApp's limit for the text under an image.
+  static const int waMaxCaption = 1024;
+
+  /// A JPG or PNG up to 5 MB (the server checks), within the 24 hours.
+  static Future<void> waSendImage(String key, File image, String caption) async {
+    final req = http.MultipartRequest('POST', _u('/whatsapp/$key/image'))
+      ..headers.addAll(_authHeader)
+      ..fields['caption'] = caption
+      ..files.add(await http.MultipartFile.fromPath('image', image.path));
+    final streamed = await req.send().timeout(const Duration(seconds: 90));
+    _decode(await http.Response.fromStream(streamed));
   }
 
   /// Sends the opening message to a driver lead.
