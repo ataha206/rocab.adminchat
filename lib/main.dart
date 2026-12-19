@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -15,9 +16,11 @@ Future<void> main() async {
   HttpOverrides.global = AppHttpOverrides();
   await initTlsTrustStore();
   await Session.load();
-  // Registers this device for support notifications (no-op until login).
-  await Push.init();
   runApp(const AdminChatApp());
+  // Registers this device for support notifications (no-op until login).
+  // Never awaited before runApp: a push call that does not answer would leave
+  // the app on a white screen.
+  unawaited(Push.init());
 }
 
 class AdminChatApp extends StatelessWidget {
