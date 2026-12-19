@@ -46,3 +46,7 @@ app.*.map.json
 
 # Upload keystore + credentials (never commit)
 /keystore/
+
+# iOS lock files: plugin versions come from pubspec.lock (see ios/ci_scripts/ci_post_clone.sh)
+ios/**/swiftpm/Package.resolved
+ios/Podfile.lock

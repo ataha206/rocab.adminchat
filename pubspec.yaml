@@ -62,6 +62,11 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  # Xcode Cloud runs with automatic SwiftPM resolution disabled, so any change to
+  # a plugin's SwiftPM dependency would need a Package.resolved regenerated on a
+  # Mac. Use CocoaPods for all plugins instead, like the rider and driver apps.
+  config:
+    enable-swift-package-manager: false
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
