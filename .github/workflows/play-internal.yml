@@ -1,14 +1,9 @@
 name: Google Play (internal)
 
-# Builds the release app bundle on every push to main and uploads it to the
-# Play Console internal testing track.
+# Builds the release app bundle and uploads it to the Play Console internal
+# testing track. Started by hand only, from the Actions tab: GitHub bills the
+# minutes of private repositories.
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'ios/**'
-      - 'store/**'
-      - '**.md'
   workflow_dispatch:
 
 concurrency:
